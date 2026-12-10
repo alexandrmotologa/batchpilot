@@ -142,10 +142,17 @@ describe("@batchpilot/scheduler", () => {
       stragglerRatio: 0.25,
       rateLimit429Probability: 0.15,
       safetyFactorKappa: 0.15,
+      customRpm: 4_500,
+      customTpm: 600_000,
     });
 
     expect(sim.uniqueItems).toBe(400_000);
     expect(sim.dedupHits).toBe(100_000);
+    expect(sim.effectiveRpm).toBe(4_500);
+    expect(sim.effectiveTpm).toBe(600_000);
+    expect(sim.comparison).toHaveLength(3);
+    expect(sim.comparison.find((c) => c.strategy === "naive_batch")?.slaMet).toBe(false);
+    expect(sim.comparison.find((c) => c.strategy === "batchpilot")?.slaMet).toBe(true);
     expect(sim.spilloverTriggered).toBe(true);
     expect(sim.slaMet).toBe(true);
     expect(sim.total429Events).toBeGreaterThan(0);

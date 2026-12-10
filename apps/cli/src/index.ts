@@ -1,6 +1,8 @@
 #!/usr/bin/env node
+import { spawnSync } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   deduplicateItems,
   parseDatasetToItems,
@@ -81,11 +83,13 @@ function printHelp(): void {
   console.log(`batchpilot CLI
 
 Commands:
-  plan        Deduplicate dataset, estimate 50%-off batch cost, and plan JSONL shards
-  compile     Write provider-formatted .jsonl shards and dedup lookup manifest
-  run         Execute dual-lane SLA batch job (live API key or --simulate)
-  repair      Repair and validate broken JSONL outputs against a JSON Schema
-  export-n8n  Generate an importable n8n polling and SLA spillover workflow JSON
+  plan          Deduplicate dataset, estimate 50%-off batch cost, and plan JSONL shards
+  compile       Write provider-formatted .jsonl shards and dedup lookup manifest
+  run           Execute dual-lane SLA batch job (live API key or --simulate)
+  watch         Resume and monitor an existing ledger checkpoint without re-billing done items
+  repair        Repair and validate broken JSONL outputs against a JSON Schema
+  bench-repair  Benchmark TypeScript and Go AST repair throughput across broken JSON payloads
+  export-n8n    Generate an importable n8n polling and SLA spillover workflow JSON
 
 Common flags:
   --input <path>        Input CSV or NDJSON dataset
@@ -99,6 +103,7 @@ Common flags:
   --simulate            Run deterministic virtual-clock simulation without API keys
   --stall-hour <num>    Simulated batch stall hour (default: 18)
   --ledger <path>       Checkpoint ledger JSON path for idempotent resume
+  --count <num>         Row count for bench-repair (default: 5000)
   --json                Emit machine-readable JSON output
 `);
 }
@@ -414,6 +419,103 @@ async function cmdExportN8n(flags: Record<string, string | boolean>): Promise<vo
   console.log(serialized);
 }
 
+async function cmdWatch(flags: Record<string, string | boolean>): Promise<void> {
+  const ledgerPath = resolve(getStringFlag(flags, "ledger"));
+  const ledger = await FileLedgerStore.loadOrCreate(ledgerPath);
+  const snapshot = ledger.getSnapshot();
+  if (snapshot.jobId === "uninitialized") {
+    throw new Error(`No existing job ledger found at ${ledgerPath}`);
+  }
+
+  const completedCount = ledger.getCompletedUniqueIds().length;
+  const pendingCount = ledger.getPendingUniqueIds().length;
+  console.log(
+    `Loaded ledger ${snapshot.jobId} (${snapshot.provider}/${snapshot.model}): ${completedCount} done, ${pendingCount} pending`
+  );
+
+  if (pendingCount === 0) {
+    console.log("All unique items are already completed in this checkpoint.");
+    return;
+  }
+
+  if (typeof flags.input !== "string") {
+    console.log("Pass --input <dataset> to resume remaining pending items.");
+    return;
+  }
+
+  await cmdRun({
+    ...flags,
+    provider: snapshot.provider,
+    model: snapshot.model,
+    "job-id": snapshot.jobId,
+  });
+}
+
+async function cmdBenchRepair(flags: Record<string, string | boolean>): Promise<void> {
+  const count = Math.max(100, Math.round(getNumberFlag(flags, "count", 5000)));
+  const corpus = [
+    '```json\n{"ticket_id":"T1","priority":"p1","needs_escalation":"true","confidence":"0.94"}\n```',
+    'Here is output:\n{"ticket_id":"T2","priority":"p0","needs_escalation":true,"confidence":0.98,"summary":',
+    '{"ticket_id":"T3","priority":"p2","needs_escalation":false,"confidence":0.87,"summary":"Slow query',
+    '{"ticket_id":"T4","priority":"p1","needs_escalation":True,"confidence":0.91,"extra":None,}',
+  ];
+  const schema: JsonSchemaNode = {
+    type: "object",
+    required: ["ticket_id", "priority", "needs_escalation", "confidence"],
+    properties: {
+      ticket_id: { type: "string" },
+      priority: { type: "string" },
+      needs_escalation: { type: "boolean" },
+      confidence: { type: "number" },
+      summary: { type: "string" },
+    },
+  };
+
+  const rows = Array.from({ length: count }, (_, idx) => corpus[idx % corpus.length]);
+
+  const tsStart = performance.now();
+  let tsValid = 0;
+  for (const r of rows) {
+    const res = repairAndValidate(r, schema);
+    if (res.ok) tsValid += 1;
+  }
+  const tsElapsedMs = Math.max(0.1, performance.now() - tsStart);
+
+  // Attempt Go companion stream repair benchmark when Go toolchain is installed
+  const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
+  const goDir = join(repoRoot, "go");
+  let goSummary: { elapsedMs: number; rowsPerSec: number } | null = null;
+
+  const stdinPayload = rows.map((r) => r.replace(/\n/g, " ")).join("\n") + "\n";
+  const goStart = performance.now();
+  const goRun = spawnSync("go", ["run", "./cmd/batchpilot-repair"], {
+    cwd: goDir,
+    input: stdinPayload,
+    encoding: "utf8",
+    maxBuffer: 32 * 1024 * 1024,
+  });
+  if (goRun.status === 0) {
+    const goElapsedMs = Math.max(0.1, performance.now() - goStart);
+    goSummary = {
+      elapsedMs: Number(goElapsedMs.toFixed(2)),
+      rowsPerSec: Math.round((count / goElapsedMs) * 1000),
+    };
+  }
+
+  const report = {
+    count,
+    typescript: {
+      validRows: tsValid,
+      elapsedMs: Number(tsElapsedMs.toFixed(2)),
+      rowsPerSec: Math.round((count / tsElapsedMs) * 1000),
+      avgMicrosecondsPerRow: Number(((tsElapsedMs * 1000) / count).toFixed(2)),
+    },
+    goCompanion: goSummary ?? "go toolchain unavailable",
+  };
+
+  console.log(JSON.stringify(report, null, 2));
+}
+
 async function main(): Promise<void> {
   const { command, flags } = parseCliArgs(process.argv);
   switch (command) {
@@ -426,8 +528,14 @@ async function main(): Promise<void> {
     case "run":
       await cmdRun(flags);
       break;
+    case "watch":
+      await cmdWatch(flags);
+      break;
     case "repair":
       await cmdRepair(flags);
+      break;
+    case "bench-repair":
+      await cmdBenchRepair(flags);
       break;
     case "export-n8n":
       await cmdExportN8n(flags);

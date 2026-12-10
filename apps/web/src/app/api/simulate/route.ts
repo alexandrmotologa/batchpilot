@@ -15,6 +15,8 @@ const simulateSchema = z.object({
   rateLimit429Probability: z.number().min(0).max(0.6),
   safetyFactorKappa: z.number().min(0).max(1).default(0.15),
   corruptionRate: z.number().min(0).max(0.3).optional(),
+  customRpm: z.number().min(10).max(100_000).optional(),
+  customTpm: z.number().min(1_000).max(50_000_000).optional(),
 });
 
 export async function POST(request: Request) {

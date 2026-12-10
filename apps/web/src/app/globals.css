@@ -69,6 +69,19 @@ pre,
   flex-shrink: 0;
 }
 
+/* WCAG 1.4.11 non-text contrast (>= 3:1) for form field boundaries on dark surfaces */
+input:not([type="range"]),
+select,
+textarea {
+  border-color: #64748b;
+}
+
+input:not([type="range"]):focus,
+select:focus,
+textarea:focus {
+  border-color: #22c55e;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

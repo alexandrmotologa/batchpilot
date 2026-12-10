@@ -476,6 +476,17 @@ export interface ScaledSimulationParams {
   rateLimit429Probability: number; // [0, 0.5]
   safetyFactorKappa: number; // e.g. 0.15
   corruptionRate?: number; // [0, 0.2]
+  customRpm?: number;
+  customTpm?: number;
+}
+
+export interface StrategyComparisonRow {
+  strategy: "sync_loop" | "naive_batch" | "batchpilot";
+  label: string;
+  costUsd: number;
+  slaMet: boolean;
+  completionHours: number;
+  savingsPct: number;
 }
 
 export interface TimelinePoint {
@@ -492,6 +503,8 @@ export interface TimelinePoint {
 
 export interface ScaledSimulationResult {
   params: ScaledSimulationParams;
+  effectiveRpm: number;
+  effectiveTpm: number;
   uniqueItems: number;
   dedupHits: number;
   shardsCount: number;
@@ -509,6 +522,7 @@ export interface ScaledSimulationResult {
   syncItemsPerSec: number;
   drainHorizonMinutes: number;
   cost: CostEstimateBreakdown;
+  comparison: StrategyComparisonRow[];
   timeline: TimelinePoint[];
   events: SchedulerEvent[];
 }
@@ -538,9 +552,12 @@ export function runScaledSlaSimulation(params: ScaledSimulationParams): ScaledSi
   const stragglerTarget = hasStall ? Math.round(uniqueItems * params.stragglerRatio) : 0;
   const healthyBatchCount = uniqueItems - stragglerTarget;
 
+  const effectiveRpm = params.customRpm && params.customRpm > 0 ? params.customRpm : modelSpec.defaultRpm;
+  const effectiveTpm = params.customTpm && params.customTpm > 0 ? params.customTpm : modelSpec.defaultTpm;
+
   const syncItemsPerSec = computeSustainableSyncRate(
-    modelSpec.defaultRpm,
-    modelSpec.defaultTpm,
+    effectiveRpm,
+    effectiveTpm,
     params.avgInputTokens + params.avgOutputTokens
   );
 
@@ -731,8 +748,39 @@ export function runScaledSlaSimulation(params: ScaledSimulationParams): ScaledSi
       : `Finished at ${(finishMinute / 60).toFixed(1)}h (${remainingAtEnd.toLocaleString()} items over SLA capacity)`,
   });
 
+  const syncDurationHours = Number((totalItems / (Math.max(0.1, syncItemsPerSec) * 3600)).toFixed(2));
+  const batchpilotHours = Number((finishMinute / 60).toFixed(2));
+  const comparison: StrategyComparisonRow[] = [
+    {
+      strategy: "sync_loop",
+      label: "100% Sync Loop",
+      costUsd: cost.naiveSyncCostUsd,
+      slaMet: syncDurationHours <= params.slaHours,
+      completionHours: syncDurationHours,
+      savingsPct: 0,
+    },
+    {
+      strategy: "naive_batch",
+      label: "Naive 24h Batch",
+      costUsd: cost.naiveBatchCostUsd,
+      slaMet: !hasStall && naturalBatchFinishMinute <= totalMinutes,
+      completionHours: hasStall ? params.slaHours + 4 : Number((naturalBatchFinishMinute / 60).toFixed(2)),
+      savingsPct: cost.naiveSyncCostUsd > 0 ? ((cost.naiveSyncCostUsd - cost.naiveBatchCostUsd) / cost.naiveSyncCostUsd) * 100 : 0,
+    },
+    {
+      strategy: "batchpilot",
+      label: "batchpilot Dual-Lane",
+      costUsd: cost.batchpilotCostUsd,
+      slaMet,
+      completionHours: batchpilotHours,
+      savingsPct: cost.savingsVsSyncPct,
+    },
+  ];
+
   return {
     params,
+    effectiveRpm,
+    effectiveTpm,
     uniqueItems,
     dedupHits,
     shardsCount,
@@ -750,6 +798,7 @@ export function runScaledSlaSimulation(params: ScaledSimulationParams): ScaledSi
     syncItemsPerSec: Number(syncItemsPerSec.toFixed(1)),
     drainHorizonMinutes,
     cost,
+    comparison,
     timeline,
     events,
   };

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import type { BatchProviderName } from "@batchpilot/core";
 import { PROVIDER_CATALOG } from "@batchpilot/providers";
 import { IconDownload, IconFileUpload, IconPlayerPlay } from "@tabler/icons-react";
@@ -18,6 +18,7 @@ interface CompileApiResponse {
       savedInputTokens: number;
     };
     duplicateToCanonicalId: Record<string, string>;
+    hashToCanonicalId: Record<string, string>;
     uniquePreview: Array<{
       customId: string;
       contentHash: string;
@@ -45,7 +46,16 @@ interface CompileApiResponse {
     batchpilotCostUsd: number;
     savingsVsSyncPct: number;
   };
-  n8nBlueprint: Record<string, unknown>;
+  n8nBlueprint: {
+    name?: string;
+    nodes?: Array<{
+      id: string;
+      name: string;
+      type: string;
+      parameters?: Record<string, unknown>;
+    }>;
+    [key: string]: unknown;
+  };
 }
 
 function downloadFile(filename: string, content: string, mimeType: string) {
@@ -67,11 +77,27 @@ export function CompilerView() {
   const [userPromptTemplate, setUserPromptTemplate] = useState<string>(
     DATASET_PRESETS[0].userPromptTemplate
   );
+  const [schemaText, setSchemaText] = useState<string>(
+    JSON.stringify(DATASET_PRESETS[0].jsonSchema, null, 2)
+  );
   const [datasetText, setDatasetText] = useState<string>(DATASET_PRESETS[0].datasetText);
   const [compiled, setCompiled] = useState<CompileApiResponse | null>(null);
+  const [selectedShardIdx, setSelectedShardIdx] = useState<number>(0);
+  const [selectedNodeId, setSelectedNodeId] = useState<string>("node-sla-gate");
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [previewTab, setPreviewTab] = useState<"jsonl" | "n8n" | "dedup">("jsonl");
+
+  const parsedSchema = useMemo(() => {
+    try {
+      return { ok: true as const, value: JSON.parse(schemaText) as Record<string, unknown> };
+    } catch (err) {
+      return {
+        ok: false as const,
+        error: err instanceof Error ? err.message : "Invalid JSON Schema",
+      };
+    }
+  }, [schemaText]);
 
   const runCompile = async (override?: {
     datasetText?: string;
@@ -80,11 +106,13 @@ export function CompilerView() {
     systemPrompt?: string;
     userPromptTemplate?: string;
     slaHours?: number;
+    jsonSchema?: Record<string, unknown>;
   }) => {
     setLoading(true);
     setError(null);
     try {
-      const currentPreset = DATASET_PRESETS.find((p) => p.id === presetId);
+      const schemaPayload =
+        override?.jsonSchema ?? (parsedSchema.ok ? parsedSchema.value : undefined);
       const res = await fetch("/api/compile", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -96,12 +124,13 @@ export function CompilerView() {
           systemPrompt: override?.systemPrompt ?? systemPrompt,
           userPromptTemplate: override?.userPromptTemplate ?? userPromptTemplate,
           slaHours: override?.slaHours ?? slaHours,
-          jsonSchema: currentPreset?.jsonSchema,
+          jsonSchema: schemaPayload,
         }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? "Compilation failed");
       setCompiled(json as CompileApiResponse);
+      setSelectedShardIdx(0);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Compilation error");
     } finally {
@@ -121,10 +150,13 @@ export function CompilerView() {
     setSystemPrompt(preset.systemPrompt);
     setUserPromptTemplate(preset.userPromptTemplate);
     setDatasetText(preset.datasetText);
+    const nextSchemaStr = JSON.stringify(preset.jsonSchema, null, 2);
+    setSchemaText(nextSchemaStr);
     void runCompile({
       datasetText: preset.datasetText,
       systemPrompt: preset.systemPrompt,
       userPromptTemplate: preset.userPromptTemplate,
+      jsonSchema: preset.jsonSchema as Record<string, unknown>,
     });
   };
 
@@ -143,16 +175,25 @@ export function CompilerView() {
     void runCompile({ provider: nextProvider, model: nextModel });
   };
 
-  const firstShard = compiled?.shards[0];
+  const activeShard = compiled?.shards[selectedShardIdx] ?? compiled?.shards[0];
+  const n8nNodes = compiled?.n8nBlueprint?.nodes ?? [];
+  const inspectedNode = n8nNodes.find((n) => n.id === selectedNodeId) ?? n8nNodes[0];
+
+  const downloadAllShards = () => {
+    if (!compiled) return;
+    for (const shard of compiled.shards) {
+      downloadFile(shard.filename, `${shard.jsonlContent}\n`, "application/x-ndjson");
+    }
+  };
 
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Left: Input Dataset & Provider Config */}
+        {/* Left: Input Dataset, Schema & Provider Config */}
         <section className="space-y-4 rounded-lg border border-[#25324A] bg-[#111827] p-5 lg:col-span-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-base font-semibold text-[#F8FAFC]">
-              Provider JSONL & n8n Compiler
+              Provider JSONL &amp; n8n Compiler
             </h2>
             <label className="nowrap-control inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-[#374A6D] bg-[#161F31] px-3 py-1.5 text-xs font-medium text-[#F8FAFC] transition hover:border-[#22C55E]">
               <IconFileUpload size={14} stroke={1.75} aria-hidden="true" />
@@ -261,12 +302,31 @@ export function CompilerView() {
           </div>
 
           <div>
+            <label htmlFor="comp-schema" className="mb-1 block text-xs font-medium text-[#CBD5E1]">
+              Structured Output JSON Schema
+            </label>
+            <textarea
+              id="comp-schema"
+              rows={4}
+              value={schemaText}
+              onChange={(e) => setSchemaText(e.target.value)}
+              spellCheck={false}
+              className="w-full rounded-md border border-[#2C3B59] bg-[#0B1220] p-2.5 font-mono text-xs text-[#94A3B8] focus:border-[#22C55E] focus:outline-none"
+            />
+            {!parsedSchema.ok && (
+              <p role="alert" className="mt-1 font-mono text-xs text-[#FCA5A5]">
+                Schema error: {parsedSchema.error}
+              </p>
+            )}
+          </div>
+
+          <div>
             <label htmlFor="comp-dataset" className="mb-1 block text-xs font-medium text-[#CBD5E1]">
               Dataset (CSV or NDJSON)
             </label>
             <textarea
               id="comp-dataset"
-              rows={7}
+              rows={6}
               value={datasetText}
               onChange={(e) => setDatasetText(e.target.value)}
               spellCheck={false}
@@ -277,7 +337,7 @@ export function CompilerView() {
           <button
             type="button"
             onClick={() => runCompile()}
-            disabled={loading}
+            disabled={loading || !parsedSchema.ok}
             className="nowrap-control inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-md bg-[#22C55E] px-4 py-2.5 text-xs font-semibold text-[#052E16] transition hover:bg-[#4ADE80] disabled:opacity-50"
           >
             <IconPlayerPlay size={14} stroke={2} aria-hidden="true" />
@@ -312,7 +372,7 @@ export function CompilerView() {
                   </div>
                 </div>
                 <div className="rounded-md border border-[#25324A] bg-[#0B1220] p-3">
-                  <div className="text-xs text-[#94A3B8]">SHA-256 Dedup Hits</div>
+                  <div className="text-xs text-[#94A3B8]">SHA-256 Hits</div>
                   <div className="mt-1 font-mono text-lg font-semibold tabular-nums text-[#38BDF8]">
                     {compiled.dedup.stats.duplicateHits} (
                     {(compiled.dedup.stats.dedupHitRatio * 100).toFixed(0)}%)
@@ -339,7 +399,7 @@ export function CompilerView() {
                         : "border-[#25324A] bg-[#0B1220] text-[#CBD5E1]"
                     }`}
                   >
-                    Provider JSONL
+                    Provider JSONL ({compiled.shards.length})
                   </button>
                   <button
                     type="button"
@@ -365,27 +425,39 @@ export function CompilerView() {
                         : "border-[#25324A] bg-[#0B1220] text-[#CBD5E1]"
                     }`}
                   >
-                    n8n Blueprint
+                    n8n Graph &amp; JSON
                   </button>
                 </div>
 
                 <div className="flex flex-wrap gap-2">
-                  {firstShard && (
+                  {activeShard && (
                     <button
                       type="button"
-                      onClick={() =>
-                        downloadFile(
-                          firstShard.filename,
-                          `${firstShard.jsonlContent}\n`,
-                          "application/x-ndjson"
-                        )
-                      }
+                      onClick={downloadAllShards}
                       className="nowrap-control inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-[#374A6D] bg-[#161F31] px-3 py-1.5 text-xs font-medium text-[#F8FAFC] hover:border-[#22C55E]"
                     >
                       <IconDownload size={14} stroke={1.75} aria-hidden="true" />
-                      <span>Download .jsonl</span>
+                      <span>
+                        {compiled.shards.length > 1
+                          ? `All Shards (${compiled.shards.length})`
+                          : "Download .jsonl"}
+                      </span>
                     </button>
                   )}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      downloadFile(
+                        `dedup-manifest-${compiled.provider}.json`,
+                        JSON.stringify(compiled.dedup, null, 2),
+                        "application/json"
+                      )
+                    }
+                    className="nowrap-control inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-[#374A6D] bg-[#161F31] px-3 py-1.5 text-xs font-medium text-[#F8FAFC] hover:border-[#22C55E]"
+                  >
+                    <IconDownload size={14} stroke={1.75} aria-hidden="true" />
+                    <span>Dedup Map</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() =>
@@ -398,19 +470,39 @@ export function CompilerView() {
                     className="nowrap-control inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-[#374A6D] bg-[#161F31] px-3 py-1.5 text-xs font-medium text-[#F8FAFC] hover:border-[#22C55E]"
                   >
                     <IconDownload size={14} stroke={1.75} aria-hidden="true" />
-                    <span>Download n8n JSON</span>
+                    <span>n8n JSON</span>
                   </button>
                 </div>
               </div>
 
-              {previewTab === "jsonl" && firstShard && (
-                <pre className="max-h-[460px] flex-1 overflow-auto rounded-md border border-[#25324A] bg-[#0B1220] p-3 font-mono text-xs leading-relaxed text-[#CBD5E1]">
-                  {firstShard.jsonlContent}
-                </pre>
+              {previewTab === "jsonl" && activeShard && (
+                <div className="flex flex-1 flex-col gap-2">
+                  {compiled.shards.length > 1 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {compiled.shards.map((s, idx) => (
+                        <button
+                          key={s.shardId}
+                          type="button"
+                          onClick={() => setSelectedShardIdx(idx)}
+                          className={`nowrap-control cursor-pointer rounded border px-2.5 py-1 font-mono text-[11px] ${
+                            idx === selectedShardIdx
+                              ? "border-[#22C55E] bg-[#22C55E]/15 text-[#4ADE80]"
+                              : "border-[#25324A] bg-[#0B1220] text-[#94A3B8]"
+                          }`}
+                        >
+                          {s.filename} ({s.itemCount})
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <pre className="max-h-[480px] flex-1 overflow-auto rounded-md border border-[#25324A] bg-[#0B1220] p-3 font-mono text-xs leading-relaxed text-[#CBD5E1]">
+                    {activeShard.jsonlContent}
+                  </pre>
+                </div>
               )}
 
               {previewTab === "dedup" && (
-                <div className="max-h-[460px] flex-1 overflow-auto rounded-md border border-[#25324A]">
+                <div className="max-h-[480px] flex-1 overflow-auto rounded-md border border-[#25324A]">
                   <table className="w-full text-left font-mono text-xs">
                     <thead className="bg-[#0B1220] text-[#94A3B8]">
                       <tr>
@@ -441,9 +533,50 @@ export function CompilerView() {
               )}
 
               {previewTab === "n8n" && (
-                <pre className="max-h-[460px] flex-1 overflow-auto rounded-md border border-[#25324A] bg-[#0B1220] p-3 font-mono text-xs leading-relaxed text-[#38BDF8]">
-                  {JSON.stringify(compiled.n8nBlueprint, null, 2)}
-                </pre>
+                <div className="space-y-3">
+                  {/* Interactive n8n Pipeline Node Selector */}
+                  <div className="rounded-md border border-[#25324A] bg-[#0B1220] p-3">
+                    <div className="mb-2 text-xs font-medium text-[#CBD5E1]">
+                      Workflow Pipeline ({n8nNodes.length} nodes)
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {n8nNodes.map((node, idx) => {
+                        const isSelected = inspectedNode?.id === node.id;
+                        return (
+                          <button
+                            key={node.id}
+                            type="button"
+                            onClick={() => setSelectedNodeId(node.id)}
+                            className={`nowrap-control cursor-pointer rounded border px-2.5 py-1.5 font-mono text-[11px] transition ${
+                              isSelected
+                                ? "border-[#22C55E] bg-[#22C55E]/15 text-[#4ADE80]"
+                                : "border-[#25324A] bg-[#111827] text-[#CBD5E1] hover:border-[#374A6D]"
+                            }`}
+                          >
+                            {idx + 1}. {node.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {inspectedNode && (
+                      <pre className="mt-3 max-h-40 overflow-auto rounded border border-[#1E293B] bg-[#111827] p-2.5 font-mono text-[11px] text-[#38BDF8]">
+                        {JSON.stringify(
+                          {
+                            id: inspectedNode.id,
+                            type: inspectedNode.type,
+                            parameters: inspectedNode.parameters,
+                          },
+                          null,
+                          2
+                        )}
+                      </pre>
+                    )}
+                  </div>
+
+                  <pre className="max-h-72 overflow-auto rounded-md border border-[#25324A] bg-[#0B1220] p-3 font-mono text-xs leading-relaxed text-[#CBD5E1]">
+                    {JSON.stringify(compiled.n8nBlueprint, null, 2)}
+                  </pre>
+                </div>
               )}
             </>
           )}

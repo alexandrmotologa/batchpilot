@@ -101,6 +101,15 @@ node apps/cli/dist/index.js run \
   --ledger .batchpilot/job-01.json
 ```
 
+Resume an interrupted batch job from its checkpoint ledger without re-billing completed rows:
+
+```bash
+node apps/cli/dist/index.js watch \
+  --ledger .batchpilot/job-01.json \
+  --input examples/support-tickets.csv \
+  --simulate
+```
+
 Repair a broken JSONL output file against a JSON Schema:
 
 ```bash
@@ -109,6 +118,12 @@ node apps/cli/dist/index.js repair \
   --schema examples/ticket-schema.json \
   --out ./out/repaired.jsonl \
   --dlq ./out/dlq.jsonl
+```
+
+Benchmark TypeScript and Go partial-JSON repair throughput across truncated payloads:
+
+```bash
+node apps/cli/dist/index.js bench-repair --count 5000
 ```
 
 Export an importable `n8n` polling workflow for a provider:

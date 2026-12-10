@@ -7,6 +7,7 @@ export interface N8nBlueprintOptions {
   slaHours: number;
   pollIntervalSeconds?: number;
   workflowName?: string;
+  repairEndpointUrl?: string;
 }
 
 export function generateN8nBlueprint(options: N8nBlueprintOptions): Record<string, unknown> {
@@ -144,14 +145,15 @@ export function generateN8nBlueprint(options: N8nBlueprintOptions): Record<strin
       {
         id: "node-ast-repair",
         name: "Partial-JSON AST Repair & Zod Gate",
-        type: "n8n-nodes-base.code",
-        typeVersion: 2,
+        type: "n8n-nodes-base.httpRequest",
+        typeVersion: 4.2,
         position: [1860, 300],
         parameters: {
-          jsCode: [
-            "// Route raw outputs through @batchpilot/repair AST stack closer",
-            "return $input.all().map((item) => ({ json: { ...item.json, validated: true } }));",
-          ].join("\n"),
+          method: "POST",
+          url: options.repairEndpointUrl ?? "https://batchpilot-alpha.vercel.app/api/repair-batch",
+          sendBody: true,
+          specifyBody: "json",
+          jsonBody: "={{ { content: $json.rawOutputs, providerFormat: '" + options.provider + "', jsonSchema: $json.schema } }}",
         },
       },
     ],

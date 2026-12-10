@@ -82,8 +82,24 @@ export function SimulatorView() {
     sim.timeline[Math.min(cursorIndex, Math.max(0, sim.timeline.length - 1))] ?? sim.timeline[0];
 
   const handleProviderChange = (provider: BatchProviderName) => {
-    const firstModel = PROVIDER_CATALOG[provider].models[0].id;
-    setParams((prev) => ({ ...prev, provider, model: firstModel }));
+    const firstModel = PROVIDER_CATALOG[provider].models[0];
+    setParams((prev) => ({
+      ...prev,
+      provider,
+      model: firstModel.id,
+      customRpm: firstModel.defaultRpm,
+      customTpm: firstModel.defaultTpm,
+    }));
+  };
+
+  const handleModelChange = (modelId: string) => {
+    const found = PROVIDER_CATALOG[params.provider].models.find((m) => m.id === modelId);
+    setParams((prev) => ({
+      ...prev,
+      model: modelId,
+      customRpm: found?.defaultRpm ?? prev.customRpm,
+      customTpm: found?.defaultTpm ?? prev.customTpm,
+    }));
   };
 
   const handleServerVerify = async () => {
@@ -239,7 +255,7 @@ export function SimulatorView() {
                 <select
                   id="sim-model"
                   value={params.model}
-                  onChange={(e) => setParams((p) => ({ ...p, model: e.target.value }))}
+                  onChange={(e) => handleModelChange(e.target.value)}
                   className="h-10 w-full rounded-md border border-[#2C3B59] bg-[#0B1220] px-3 text-sm text-[#F8FAFC] focus:border-[#22C55E] focus:outline-none"
                 >
                   {providerModels.map((m) => (
@@ -377,6 +393,70 @@ export function SimulatorView() {
                     }))
                   }
                   className="w-full accent-[#EF4444]"
+                />
+              </div>
+            </div>
+
+            {/* Custom Workspace Rate-Limit Overrides & Safety Margin */}
+            <div className="grid grid-cols-3 gap-2 pt-1">
+              <div>
+                <label htmlFor="sim-rpm" className="mb-1 block text-[11px] font-medium text-[#CBD5E1]">
+                  Tier RPM
+                </label>
+                <input
+                  id="sim-rpm"
+                  type="number"
+                  min={50}
+                  max={50000}
+                  step={100}
+                  value={params.customRpm ?? sim.effectiveRpm}
+                  onChange={(e) =>
+                    setParams((p) => ({
+                      ...p,
+                      customRpm: Math.max(50, Number(e.target.value) || 50),
+                    }))
+                  }
+                  className="h-9 w-full rounded-md border border-[#2C3B59] bg-[#0B1220] px-2 font-mono text-xs tabular-nums text-[#F8FAFC] focus:border-[#22C55E] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label htmlFor="sim-tpm" className="mb-1 block text-[11px] font-medium text-[#CBD5E1]">
+                  Tier TPM
+                </label>
+                <input
+                  id="sim-tpm"
+                  type="number"
+                  min={10000}
+                  max={20000000}
+                  step={50000}
+                  value={params.customTpm ?? sim.effectiveTpm}
+                  onChange={(e) =>
+                    setParams((p) => ({
+                      ...p,
+                      customTpm: Math.max(10000, Number(e.target.value) || 10000),
+                    }))
+                  }
+                  className="h-9 w-full rounded-md border border-[#2C3B59] bg-[#0B1220] px-2 font-mono text-xs tabular-nums text-[#F8FAFC] focus:border-[#22C55E] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label htmlFor="sim-kappa" className="mb-1 block text-[11px] font-medium text-[#CBD5E1]">
+                  Margin κ
+                </label>
+                <input
+                  id="sim-kappa"
+                  type="number"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={params.safetyFactorKappa}
+                  onChange={(e) =>
+                    setParams((p) => ({
+                      ...p,
+                      safetyFactorKappa: Math.min(1, Math.max(0, Number(e.target.value) || 0)),
+                    }))
+                  }
+                  className="h-9 w-full rounded-md border border-[#2C3B59] bg-[#0B1220] px-2 font-mono text-xs tabular-nums text-[#F8FAFC] focus:border-[#22C55E] focus:outline-none"
                 />
               </div>
             </div>
@@ -652,6 +732,56 @@ export function SimulatorView() {
           </div>
         </section>
       </div>
+
+      {/* 3-Way Strategy Comparison */}
+      <section className="rounded-lg border border-[#25324A] bg-[#111827] p-5">
+        <h3 className="mb-3 text-sm font-semibold text-[#F8FAFC]">
+          3-Way Execution Strategy Comparison
+        </h3>
+        <div className="overflow-x-auto rounded-md border border-[#25324A]">
+          <table className="w-full min-w-[540px] text-left text-xs">
+            <thead className="bg-[#0B1220] text-[#94A3B8]">
+              <tr>
+                <th className="px-4 py-2.5 font-medium">Strategy</th>
+                <th className="px-4 py-2.5 text-right font-medium">Total Cost</th>
+                <th className="px-4 py-2.5 text-right font-medium">Savings vs Sync</th>
+                <th className="px-4 py-2.5 text-right font-medium">Finish Window</th>
+                <th className="px-4 py-2.5 text-right font-medium">SLA Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#1E293B] font-mono tabular-nums">
+              {sim.comparison.map((row) => (
+                <tr
+                  key={row.strategy}
+                  className={row.strategy === "batchpilot" ? "bg-[#22C55E]/10" : "bg-[#111827]"}
+                >
+                  <td className="px-4 py-2.5 font-sans font-medium text-[#F8FAFC]">{row.label}</td>
+                  <td className="px-4 py-2.5 text-right text-[#F8FAFC]">
+                    ${row.costUsd.toFixed(2)}
+                  </td>
+                  <td className="px-4 py-2.5 text-right text-[#4ADE80]">
+                    {row.savingsPct > 0 ? `-${row.savingsPct.toFixed(1)}%` : "0.0%"}
+                  </td>
+                  <td className="px-4 py-2.5 text-right text-[#CBD5E1]">
+                    {row.completionHours}h / {params.slaHours}h
+                  </td>
+                  <td className="px-4 py-2.5 text-right">
+                    <span
+                      className={`nowrap-control rounded-full border px-2 py-0.5 text-[11px] ${
+                        row.slaMet
+                          ? "border-[#22C55E]/40 bg-[#22C55E]/15 text-[#4ADE80]"
+                          : "border-[#EF4444]/40 bg-[#EF4444]/15 text-[#FCA5A5]"
+                      }`}
+                    >
+                      {row.slaMet ? "SLA Met" : "Missed SLA"}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
 
       {/* Bottom Row: Pipeline Flow Breakdown & Event Telemetry Log */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">

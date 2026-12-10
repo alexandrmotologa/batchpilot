@@ -35,14 +35,26 @@
 
 Returns service status, package versions, and available provider/model presets.
 
+### `GET /api/openapi.json`
+
+Returns the OpenAPI 3.1 JSON specification for all Studio endpoints.
+
 ### `POST /api/simulate`
 
-Runs a full `DualLaneScheduler` simulation using `SimulatedBatchProvider` and returns the time-series timeline, cost comparison (sync vs naive batch vs `batchpilot`), spillover timestamp, 429 recovery trace, and item status counts.
+Runs a full `DualLaneScheduler` simulation using `SimulatedBatchProvider` (with optional `customRpm` and `customTpm` overrides) and returns the time-series timeline, cost comparison, 3-way strategy comparison, spillover timestamp, and 429 recovery trace.
 
 ### `POST /api/repair`
 
 Runs `repairAndValidate` on a submitted raw LLM response and JSON Schema, returning repaired JSON, byte-level operations, coerced field paths, validation errors (if any), and execution time in milliseconds.
 
+### `POST /api/repair-batch`
+
+Accepts a multi-line JSONL output stream (`auto`, `openai`, `anthropic`, `gemini`, or `raw`), repairs and validates every line against a JSON Schema, and returns per-row status plus downloadable `repaired.jsonl` and `dlq.jsonl` payloads.
+
 ### `POST /api/compile`
 
 Parses uploaded or pasted CSV/NDJSON records, deduplicates via SHA-256, splits into provider `.jsonl` shards, and returns the formatted shards, dedup map summary, cost estimate, and `n8n` workflow blueprint JSON.
+
+### `POST /api/run-live`
+
+Executes a micro-batch (up to 15 rows) against live OpenAI, Anthropic, or Gemini APIs using an ephemeral request-scoped key, supporting AIMD fast-lane sync execution with AST repair as well as async batch shard submission and polling.
