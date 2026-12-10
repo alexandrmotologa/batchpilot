@@ -1,16 +1,46 @@
-# batchpilot
+<p align="center">
+  <img src="docs/images/logo.png?raw=true" alt="batchpilot Night-Pilot Owl Logo" width="130" style="border-radius: 24px;" />
+</p>
 
-Asynchronous GenAI batch orchestrator for OpenAI Batch, Anthropic Message Batches, and Google Gemini Batch APIs.
+<h1 align="center">batchpilot</h1>
+
+<p align="center">
+  Asynchronous GenAI batch orchestrator for OpenAI Batch, Anthropic Message Batches, and Google Gemini Batch APIs.
+</p>
+
+<p align="center">
+  <a href="https://github.com/alexandrmotologa/batchpilot/actions/workflows/ci.yml"><img src="https://github.com/alexandrmotologa/batchpilot/actions/workflows/ci.yml/badge.svg" alt="CI Status" /></a>
+  <a href="https://batchpilot-alpha.vercel.app"><img src="https://img.shields.io/badge/Live%20Studio-Vercel-22c55e?style=flat-square" alt="Live Vercel Studio" /></a>
+  <img src="https://img.shields.io/badge/TypeScript-5.8-3178c6?style=flat-square" alt="TypeScript 5.8" />
+  <img src="https://img.shields.io/badge/Go-1.22+-00add8?style=flat-square" alt="Go 1.22+" />
+  <img src="https://img.shields.io/badge/License-MIT-slate?style=flat-square" alt="MIT License" />
+</p>
+
+Live interactive studio: [batchpilot-alpha.vercel.app](https://batchpilot-alpha.vercel.app)
 
 Teams running high-volume GenAI jobs (support ticket triage, CRM enrichment, invoice line-item extraction, catalog generation) pay double when they send offline datasets through synchronous chat endpoints. Provider batch APIs cut token prices by 50%, but their completion windows stretch up to 24 hours and do not guarantee strict business deadlines. Across 100,000+ structured completions, a small slice of rows also returns truncated JSON, markdown code fences, or stringified scalars that break downstream pipelines.
 
 `batchpilot` solves both problems in one pipeline:
 
-- **Pre-flight SHA-256 deduplication**: hashes canonical `(model, systemPrompt, normalizedInput, schemaHash)` tuples before submission so duplicate records reuse verified outputs at zero token cost.
-- **Token and byte shard planning**: splits datasets into provider-compliant `.jsonl` shards bounded by item count, byte size, and enqueued token ceilings.
-- **Dual-lane SLA spillover scheduler**: monitors remaining pending items against the job deadline. When the estimated fast-lane drain time reaches the remaining SLA buffer, it routes stragglers from the 50%-off batch lane to the synchronous fast lane governed by an AIMD HTTP `429` rate limiter.
-- **Deterministic partial-JSON AST repair**: strips prose wrappers and markdown fences, balances unclosed strings, brackets, and braces in linear time, performs lossless scalar coercion guided by Zod or JSON Schema, records a byte-level repair audit trail, and routes unrecoverable items to a dead-letter queue (`dlq.jsonl`).
-- **Interactive web studio and CLI**: includes a Next.js workbench for simulating SLA spillover queues, calculating enterprise ROI, repairing broken JSON payloads live, and compiling provider `.jsonl` shards plus `n8n` polling workflows.
+- Pre-flight SHA-256 deduplication hashes canonical `(model, systemPrompt, normalizedInput, schemaHash)` tuples before submission so duplicate records reuse verified outputs at zero token cost.
+- Token and byte shard planning splits datasets into provider-compliant `.jsonl` shards bounded by item count, UTF-8 byte size, and enqueued token ceilings.
+- Dual-lane SLA spillover scheduling monitors remaining pending items against the job deadline. When the estimated fast-lane drain time reaches the remaining SLA buffer, it routes stragglers from the 50%-off batch lane to the synchronous fast lane governed by an AIMD HTTP `429` rate limiter.
+- Deterministic partial-JSON AST repair strips prose wrappers and markdown fences, balances unclosed strings, brackets, and braces in linear time (`O(|y|)`), performs lossless scalar coercion guided by Zod or JSON Schema, records a byte-level repair audit trail, and routes unrecoverable items to a dead-letter queue (`dlq.jsonl`).
+- The web studio and CLI support SLA queue simulation, live partial-JSON repair (single payload with byte diff and batch `.jsonl` stream mode), cross-provider FinOps ROI modeling, provider `.jsonl` plus `n8n` workflow compilation, and BYOK micro-batch live runs.
+
+## Live studio walkthrough
+
+<p align="center">
+  <img src="docs/images/batchpilot_demo.gif?raw=true" alt="batchpilot Studio Demo" width="100%" />
+</p>
+
+| Dual-Lane SLA Queue &amp; AIMD Spillover | Partial-JSON AST Repair &amp; Byte Diff |
+| :---: | :---: |
+| <img src="docs/images/screenshot_simulator.png?raw=true" alt="SLA Queue Simulator" width="100%" /> | <img src="docs/images/screenshot_repair.png?raw=true" alt="AST Repair Lab" width="100%" /> |
+
+| Provider JSONL &amp; n8n Workflow Compiler | Responsive Mobile Workbench (`375px`) |
+| :---: | :---: |
+| <img src="docs/images/screenshot_compiler.png?raw=true" alt="Provider JSONL and n8n Compiler" width="100%" /> | <img src="docs/images/screenshot_mobile.png?raw=true" alt="Mobile Responsive Studio" width="240" /> |
 
 ## Architecture
 
@@ -36,10 +66,10 @@ batchpilot/
 │   ├── repair/        Deterministic partial-JSON stack repairer in Go
 │   └── cmd/           CLI binary for high-throughput stream repair
 ├── apps/
-│   ├── cli/           Executable CLI (plan, compile, run, repair, export-n8n)
-│   └── web/           Next.js Vercel Studio (Simulator, ROI Calculator, AST Repair Lab, JSONL Compiler)
+│   ├── cli/           Executable CLI (plan, compile, run, watch, repair, bench-repair, export-n8n)
+│   └── web/           Next.js Vercel Studio (Simulator, AST Repair Lab, ROI Calculator, JSONL Compiler, Live BYOK)
 ├── examples/          Sample datasets and schemas for ticket triage, CRM enrichment, and invoices
-├── docs/              Architecture notes and API reference
+├── docs/              Architecture notes, API reference, mascot logo, and UI captures
 └── tests/             Vitest integration and edge-case corpus tests
 ```
 

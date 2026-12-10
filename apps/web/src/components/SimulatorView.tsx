@@ -74,7 +74,7 @@ export function SimulatorView() {
         }
         return prev + 1;
       });
-    }, 95);
+    }, 35);
     return () => window.clearInterval(timer);
   }, [isPlaying, cursorIndex, sim.timeline.length]);
 
