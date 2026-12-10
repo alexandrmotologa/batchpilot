@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.next/
+out/
+coverage/
+.env
+.env.local
+.env*.local
+.vercel/
+*.tsbuildinfo
+*.log
+.DS_Store
+Thumbs.db
+tmp/
+.batchpilot/

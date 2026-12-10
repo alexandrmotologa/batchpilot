@@ -1,0 +1,13 @@
+id,customer,subject,body,tier
+TKT-1001,Acme Freight,Invoice PDF failed to parse,"Uploaded Q3 freight manifest PDF but line item tax column returned empty in export.",enterprise
+TKT-1002,Northstar Bio,SSO SAML callback 403,"Okta SAML login throws HTTP 403 after rotating IdP certificate this morning.",enterprise
+TKT-1003,Cedar Retail,Slow dashboard load,"Order history table takes 14 seconds when filtering by last 90 days.",pro
+TKT-1004,Acme Freight,Invoice PDF failed to parse,"Uploaded Q3 freight manifest PDF but line item tax column returned empty in export.",enterprise
+TKT-1005,Harbor Logistics,Webhook retry storm,"Our endpoint returned 502 for 3 minutes and received 400 duplicate webhook payloads.",enterprise
+TKT-1006,Pinecone Media,Export CSV encoding,"UTF-8 characters in German customer names appear garbled when opening export in Excel.",starter
+TKT-1007,Northstar Bio,SSO SAML callback 403,"Okta SAML login throws HTTP 403 after rotating IdP certificate this morning.",enterprise
+TKT-1008,Veloce Labs,API rate limit header missing,"429 responses on /v2/events do not include Retry-After header for backoff clients.",pro
+TKT-1009,Bluewater Health,HIPAA BAA copy request,"Need countersigned Business Associate Agreement PDF before production rollout on Friday.",enterprise
+TKT-1010,Cedar Retail,Slow dashboard load,"Order history table takes 14 seconds when filtering by last 90 days.",pro
+TKT-1011,Summit Energy,Seat provisioning delay,"Added 25 SSO users via SCIM but 4 engineers still show pending status after 2 hours.",enterprise
+TKT-1012,Oakridge Studio,Cancel annual plan,"Would like to downgrade to monthly billing before renewal on May 1.",starter

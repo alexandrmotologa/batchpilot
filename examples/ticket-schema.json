@@ -1,0 +1,12 @@
+{
+  "type": "object",
+  "required": ["ticket_id", "priority", "category", "needs_escalation", "confidence"],
+  "properties": {
+    "ticket_id": { "type": "string" },
+    "priority": { "type": "string", "enum": ["p0", "p1", "p2", "p3"] },
+    "category": { "type": "string", "enum": ["billing", "auth", "performance", "data_pipeline", "compliance", "api"] },
+    "needs_escalation": { "type": "boolean" },
+    "confidence": { "type": "number" },
+    "summary": { "type": "string" }
+  }
+}

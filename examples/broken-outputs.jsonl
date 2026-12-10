@@ -1,0 +1,5 @@
+{"custom_id":"TKT-1001","raw":"```json\n{\"ticket_id\":\"TKT-1001\",\"priority\":\"p1\",\"category\":\"data_pipeline\",\"needs_escalation\":\"true\",\"confidence\":\"0.94\",\"summary\":\"Tax column missing on Q3 PDF export\"}\n```"}
+{"custom_id":"TKT-1002","raw":"Here is the classification:\n{\"ticket_id\":\"TKT-1002\",\"priority\":\"p0\",\"category\":\"auth\",\"needs_escalation\":true,\"confidence\":0.98,\"summary\":\"SAML 403 after IdP cert rotation\","}
+{"custom_id":"TKT-1003","raw":"{\"ticket_id\":\"TKT-1003\",\"priority\":\"p2\",\"category\":\"performance\",\"needs_escalation\":false,\"confidence\":0.87,\"summary\":\"Slow 90-day order history query"}
+{"custom_id":"TKT-1004","raw":"{\"ticket_id\":\"TKT-1004\",\"priority\":\"p1\",\"category\":\"data_pipeline\",\"needs_escalation\":True,\"confidence\":0.91,\"status\":"}
+{"custom_id":"TKT-1005","raw":"Sorry, I cannot classify without seeing the full HTTP headers and payload logs."}
